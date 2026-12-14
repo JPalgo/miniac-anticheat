@@ -12,6 +12,8 @@
 ![Paper 1.21.11](https://img.shields.io/badge/Paper-1.21.11-0B1220)
 ![Gradle](https://img.shields.io/badge/build-Gradle%20Kotlin%20DSL-111C2E)
 
+> **Status: experimental** - unit-tested core; plugin glue not yet load-tested in this refactored form.
+>
 > This is a learning project, not a drop-in replacement for a production anti-cheat. It exists to show how
 > far you can get by reasoning about vanilla physics and vanilla packet order on the server side, and
 > where that approach stops working (see [Limitations](#limitations)). It never bans anybody - the worst it does is kick.
@@ -51,7 +53,7 @@ Violations are counted per check with a **violation level (VL)** that decays ove
 | `antiweb` | Per-tick movement limits inside a cobweb (horizontal, rising, sinking) plus a one-second timer; walking *on* a web is filed here too. |
 | `silentswitch` | A hotbar slot change after an action in the same tick that no specific check claims. |
 
-Everything is configurable per check (enable, kick threshold, tolerances) and can be toggled at runtime with `/mac toggle <check>`.
+Everything is configurable per check (enable, kick threshold, tolerances) and can be toggled at runtime with `/mac toggle <check>`. `/mac reload` re-reads `config.yml` and restarts the VL decay timer, so a changed `vl-decay-seconds` takes effect immediately.
 
 ## Architecture
 
@@ -98,8 +100,8 @@ Java 21 - Gradle (Kotlin DSL, wrapper included) - Paper 1.21.11 via `paperweight
 
 ## Getting started
 
-Requirements: **JDK 21** to run Gradle (the paperweight plugin needs it). The Java 21 toolchain is also
-provisioned automatically if missing (foojay resolver).
+Requirements: Gradle itself must run on **JDK 21+** (paperweight requirement); the compile toolchain is then
+resolved automatically (foojay resolver downloads a Java 21 toolchain if none is installed).
 
 ```bash
 git clone https://github.com/JPalgo/miniac-anticheat.git
