@@ -1,231 +1,103 @@
-<p align="center">
-  <img src="docs/banner.svg" alt="MiniAC - packets are judged per client tick, impossible ones never reach the server" width="100%">
-</p>
-
 # MiniAC
 
-**An experimental server-side anti-cheat for Paper 1.21, built to learn movement and combat validation.**
-
 [![CI](https://github.com/JPalgo/miniac-anticheat/actions/workflows/ci.yml/badge.svg)](https://github.com/JPalgo/miniac-anticheat/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-4FD8EB.svg)](LICENSE)
-![Java 21](https://img.shields.io/badge/Java-21-E9A23B)
-![Paper 1.21.11](https://img.shields.io/badge/Paper-1.21.11-0B1220)
-![Gradle](https://img.shields.io/badge/build-Gradle%20Kotlin%20DSL-111C2E)
 
-> **Status: experimental** - unit-tested core; plugin glue not yet load-tested in this refactored form.
->
-> This is a learning project, not a drop-in replacement for a production anti-cheat. It exists to show how
-> far you can get by reasoning about vanilla physics and vanilla packet order on the server side, and
-> where that approach stops working (see [Limitations](#limitations)). It never bans anybody - the worst it does is kick.
+Small server-side anti-cheat plugin for Paper 1.21.11. I wrote it to learn how movement and combat
+validation works, so treat it as an experiment, not something to protect a real server with. It never
+bans anyone, the worst it does is kick.
 
-## Overview
+The core logic is unit-tested, but the plugin part (Netty handler, Bukkit listeners) has not been
+load-tested in its current refactored form.
 
-MiniAC combines two ideas:
+## How it works
 
-1. **Prediction from vanilla rules.** A player in mid-air follows `v(t+1) = (v(t) - 0.08) * 0.98`. Horizontal speed
-   decays with friction unless movement keys are held. Cobwebs scale movement by fixed factors. Anything that
-   violates these rules is suspicious, no matter how the client got there.
-2. **Judging packets per tick before the server runs them.** A vanilla client sends the packets of one tick in a fixed
-   order (slot change *before* an attack, a swing *after* an attack, ...). `PacketGuard`, a Netty pipeline handler,
-   buffers the risky packets until the client's tick-end packet, lets a pure-Java rule set judge the whole tick, and
-   **drops impossible sequences before the server executes them**. The effect never happens, so there is nothing to undo on the server.
+Two ideas:
 
-Violations are counted per check with a **violation level (VL)** that decays over time, optionally trigger a
-**setback** to the last legitimate position, and kick only when a configurable threshold is reached.
+1. Predict movement from vanilla rules. In mid-air vertical speed follows `v(t+1) = (v(t) - 0.08) * 0.98`,
+   horizontal speed decays with friction unless keys are held, cobwebs scale movement by fixed factors.
+   Movement that breaks these rules gets flagged.
+2. Judge packets per client tick. A vanilla client sends the packets of one tick in a fixed order (slot
+   change before an attack, swing after an attack, ...). `PacketGuard` is a Netty pipeline handler that holds
+   risky packets (slot change, attack, placement, item use, inventory click) until the client's tick-end packet,
+   runs `PacketSequenceAnalyzer` over the whole tick and drops impossible sequences before the server handles
+   them. Ticks without a risky packet pass straight through. There is a 250 ms safety valve on the hold.
 
-## Features
+Each check has its own violation level (VL) that decays over time. A flag can teleport the player back to the
+last legit position (setback), and the player is kicked only when the VL reaches the configured threshold.
 
-| Check | How it works |
-|---|---|
-| `fly` | Compares each tick's vertical delta with the vanilla gravity prediction; flags ascending too long, too-high jumps and ignoring gravity. Exempt near liquids, ladders, slime/beds, velocity, levitation, slow falling. |
-| `hover` | Same height in mid-air for N consecutive ticks (default 30). |
-| `speed` | Average horizontal speed over one-second windows vs. a limit that scales with the speed attribute; relaxed after ice, head-bumps and knockback. |
-| `groundspoof` | The client claims `onGround` but a server-side collision query finds no block below (3-hit buffer). |
-| `reach` | Eye-to-hitbox distance greater than the interaction range plus a lag tolerance. |
-| `hitbox` | The view ray (yaw/pitch) misses the slightly enlarged hitbox of the target (3-hit buffer). |
-| `autoclicker` | Swings per one-second window above a CPS limit (digging swings ignored). Optional, off by default: interval deviation of the clicks. |
-| `killaura` | Hit through a wall (27 visibility rays), hit while a shield/bow is in use, several targets in one tick, attack without a main-hand swing, attack in the tick the shield was lowered. |
-| `shieldbreaker` | An axe selected only for the length of one hit (silent switch), or swapped in from the inventory. |
-| `autototem` | Offhand inventory click while walking or fighting, or several pickup clicks within a few milliseconds. |
-| `scaffold` | Placement whose click point is off the block, out of reach or outside the crosshair; several different blocks in one tick; silent switch to blocks. |
-| `autotrap` | Same placement rules, classified separately when the blocks are placed around another player. |
-| `inventorymove` | Walking, attacking, using items or clicking while an inventory screen is open. |
-| `antiweb` | Per-tick movement limits inside a cobweb (horizontal, rising, sinking) plus a one-second timer; walking *on* a web is filed here too. |
-| `silentswitch` | A hotbar slot change after an action in the same tick that no specific check claims. |
+Clients older than 1.21.2 (via ViaVersion) don't send a tick-end packet, so for them a tick is guessed from
+packet timing, which is less precise.
 
-Everything is configurable per check (enable, kick threshold, tolerances) and can be toggled at runtime with `/mac toggle <check>`. `/mac reload` re-reads `config.yml` and restarts the VL decay timer, so a changed `vl-decay-seconds` takes effect immediately.
+## Checks
 
-## Architecture
+- `fly` - vertical delta vs. the gravity prediction (rising too long, jumping too high, ignoring gravity). Exempt near liquids, ladders, slime/beds, with velocity, levitation or slow falling.
+- `hover` - same height in mid-air for 30 ticks (configurable).
+- `speed` - average horizontal speed over 1 s windows, limit scales with the speed attribute; relaxed after ice, head-bumps and knockback.
+- `groundspoof` - client says `onGround` but a server-side collision query finds no block below (3-hit buffer).
+- `reach` - eye-to-hitbox distance above the interaction range plus a lag tolerance.
+- `hitbox` - the view ray misses the (slightly enlarged) hitbox of the target (3-hit buffer).
+- `autoclicker` - CPS limit per 1 s window, digging swings ignored. There is also an interval deviation rule, off by default.
+- `killaura` - hits through walls (27 visibility rays), hitting while using a shield/bow, several targets in one tick, attack without a swing, attack in the tick the shield was lowered.
+- `shieldbreaker` - axe selected only for one hit (silent switch) or swapped in from the inventory.
+- `autototem` - offhand inventory click while walking or fighting, or several pickup clicks within a few ms.
+- `scaffold` / `autotrap` - placements with the click point off the block, out of reach or outside the crosshair, several blocks in one tick, silent switch to blocks. `autotrap` is the same rules when the blocks go around another player.
+- `inventorymove` - walking, attacking, using items or clicking with an inventory open.
+- `antiweb` - per-tick movement limits inside a cobweb plus a one-second timer (walking on a web also ends up here).
+- `silentswitch` - hotbar slot change after an action in the same tick that no other check claimed.
 
-```mermaid
-flowchart TB
-    Client["Minecraft client"] -->|packets| Guard
+## Build
 
-    subgraph Netty["Netty event loop"]
-        Guard["PacketGuard<br/>hold risky packets until tick end"]
-        Rules["PacketSequenceAnalyzer<br/>pure rules over TickPacket"]
-        Guard -->|"one tick of TickPacket"| Rules
-        Rules -->|"drop[] + violations"| Guard
-    end
-
-    Guard -->|"allowed packets"| Server["Server packet handler"]
-    Guard -->|"Violation"| Task["main-thread task"]
-
-    subgraph Main["Main server thread"]
-        Events["Bukkit events:<br/>move, hit, swing"] --> Checks["MovementChecks / CombatChecks / WebChecks"]
-        Task --> Apply["resync blocks and inventory, setback"]
-        Checks --> Flag["flag: VL, alert, optional kick"]
-        Apply --> Flag
-    end
-
-    Checks -.-> Core
-    Rules -.-> Core
-
-    subgraph Core["core module - no Bukkit, no Netty"]
-        Physics["VerticalPhysics<br/>SpeedMonitor<br/>HoverDetector"]
-        Geometry["ReachMath<br/>PlacementRules<br/>WebMovementRules"]
-        Stats["ViolationLevels<br/>ClickStats<br/>FlagBuffer"]
-    end
-```
-
-The build is split into two Gradle modules:
-
-- **`core`** - all decision logic as plain Java with no Bukkit, Paper or Netty imports. Fast to compile, tested on any JVM.
-- **`plugin`** - the thin layer that talks to the server: Bukkit listeners, the Netty handler, world collision queries,
-  alerts, setbacks and commands. It converts real packets into the `TickPacket` model and applies what the core decides.
-
-## Tech stack
-
-Java 21 - Gradle (Kotlin DSL, wrapper included) - Paper 1.21.11 via `paperweight-userdev` (Mojang mappings) - Netty (pipeline handler) - JUnit 5 - GitHub Actions.
-
-## Getting started
-
-Requirements: Gradle itself must run on **JDK 21+** (paperweight requirement); the compile toolchain is then
-resolved automatically (foojay resolver downloads a Java 21 toolchain if none is installed).
+Gradle has to run on JDK 21+ (paperweight needs it). The Java 21 toolchain is downloaded automatically if missing.
 
 ```bash
-git clone https://github.com/JPalgo/miniac-anticheat.git
-cd miniac-anticheat
-
-./gradlew :core:test      # unit tests of the core module
-./gradlew build           # tests + plugin jar -> plugin/build/libs/MiniAC-1.0.0.jar
+./gradlew :core:test   # unit tests
+./gradlew build        # tests + plugin/build/libs/MiniAC-1.0.0.jar
 ```
 
-On Windows use `gradlew.bat`. The first `build` downloads the Paper dev bundle and prepares the server sources
-(a one-time step that can take many minutes on a slow machine; cached afterwards).
+The first build downloads the Paper dev bundle and sets up the server sources, which takes a while (cached after that).
+I use `paperweight-userdev` instead of plain `paper-api` because reading packets needs `net.minecraft.*` classes.
+Because of that the jar only works on the Paper version it was built against (1.21.11).
 
-To try it, put `MiniAC-1.0.0.jar` into the `plugins/` folder of a **Paper 1.21.11** server. The plugin uses
-server internals (`net.minecraft.*`) for packet access, so it is tied to the Paper version it was compiled against.
-ViaVersion is an optional soft dependency (clients older than 1.21.2 have no tick-end packet; for them a tick is inferred from packet timing).
+## Usage
 
-Commands (permission `miniac.admin`): `/mac alerts`, `/mac vl [player]`, `/mac reset [player]`, `/mac toggle <check>`, `/mac reload`.
-Permissions: `miniac.alerts` (receive alerts), `miniac.bypass` (not checked).
+Drop the jar into `plugins/` of a Paper 1.21.11 server. ViaVersion is an optional soft dependency.
 
-### Configuration
+- Commands (`miniac.admin`): `/mac alerts`, `/mac vl [player]`, `/mac reset [player]`, `/mac toggle <check>`, `/mac reload`
+- Permissions: `miniac.alerts` (get alerts), `miniac.bypass` (not checked)
 
-```yaml
-setback: true            # teleport back to the last legitimate position after a movement flag
-cancel-hits: true        # cancel hits that failed reach / hitbox / killaura
-vl-decay-seconds: 10     # every check's VL drops by 1 this often
-kick-enabled: true       # kicks only - MiniAC never bans
+Every check can be turned on/off and has its own kick threshold and tolerances in
+[`config.yml`](plugin/src/main/resources/config.yml). `/mac reload` re-reads the file and restarts the VL decay timer.
 
-checks:
-  fly:
-    enabled: true
-    kick-vl: 25          # 0 = never kick for this check
-  speed:
-    enabled: true
-    max-bps: 7.8         # sprint-jumping is ~7.1 blocks/s
-    kick-vl: 20
-  reach:
-    enabled: true
-    tolerance: 0.35      # slack over the interaction range (lag)
-    kick-vl: 15
-  autoclicker:
-    enabled: true
-    max-cps: 18
-    min-interval-stddev-ms: 0   # experimental rhythm check, 0 = off
-    kick-vl: 10
-```
+## Tests
 
-The full file with every check is [`plugin/src/main/resources/config.yml`](plugin/src/main/resources/config.yml).
+75 JUnit 5 tests in `core/src/test`. They feed synthetic input into the core logic: a normal jump must never
+flag while constant rise / no gravity / too-high jumps must, click windows with human jitter vs. a perfectly
+even rhythm, ray/box geometry, block placement, cobweb limits, and the packet order rules (silent slot switch,
+missing swing, multi-target attack, click bursts, tick grouping for older clients).
 
-## Testing
+## Structure
 
-```bash
-./gradlew :core:test
-```
-
-75 JUnit 5 tests in 10 classes cover the `core` module (all pass locally; CI runs the same command).
-
-The tests exercise the decision logic with synthetic input: a legitimate jump trajectory must never be flagged while
-constant-rise, no-gravity and over-high movement must be; click windows with human jitter vs. a perfectly even rhythm;
-ray/box geometry; placement validation; cobweb limits; and the packet sequence rules (silent slot switches, missing
-swings, multi-target attacks, instant click bursts, a dropped slot packet being restored to keep server and client in sync, and
-tick grouping for older clients). The Netty and Bukkit glue is not unit-tested - see [Limitations](#limitations).
-
-## Project structure
-
-```
-core/    pure detection logic + unit tests (no Bukkit / Netty)
-  VerticalPhysics, SpeedMonitor, HoverDetector     movement prediction and windows
-  ReachMath, Aabb, PlacementRules                  geometry for reach, hitbox, block placement
-  ClickStats                                       CPS and click-interval statistics
-  WebMovementRules, SustainedMovement              cobweb limits, "are movement keys held?"
-  ViolationLevels, FlagBuffer                      VL buckets with decay, hit buffers
-  PacketSequenceAnalyzer, TickPacket, Violation    per-tick packet rules
-plugin/  Paper plugin
-  MiniAC            wiring, flag/kick, violation application, commands
-  PacketGuard       Netty handler: classify, hold, judge, drop
-  MovementChecks    fly / hover / speed / groundspoof listeners
-  CombatChecks      reach / hitbox / autoclicker / killaura listeners
-  WebChecks         per-packet cobweb analysis
-  Collisions        server-side block collision queries
-docs/    banner
-.github/ CI (build, test, jar artifact) and tag-triggered release
-```
-
-## Design decisions & trade-offs
-
-- **Drop packets instead of rolling back.** A hold only starts when a risky packet arrives (slot change, attack, placement,
-  item use, inventory click); everything after it is buffered until the client's tick-end packet (250 ms safety valve).
-  Ticks without a risky packet pass straight through. The cost is a little latency on those ticks, the gain is that a
-  cheat has no server-side effect at all.
-- **Pure core, thin plugin.** The rules operate on a small `TickPacket` model, so the tricky ordering logic is testable
-  without a server. The price is one conversion layer from NMS packets.
-- **Per-check VL with decay, kicks only.** Single anomalies are common (lag, knockback, edge cases), so a check must
-  accumulate violations before anything visible happens, and the worst outcome is a kick, never a ban.
-- **Buffers and exemptions over precision.** Hitbox, ground-spoof and wall checks use hit buffers; movement checks are
-  suspended around teleports, velocity, liquids, ladders, ice, slime, vehicles and similar situations. This trades some
-  detection strength for far fewer false positives.
-- **Server-side ground state.** "On ground" comes from collision queries against the world, not from the client's flag.
-- **`paperweight-userdev` instead of plain `paper-api`.** Reading packets needs `net.minecraft.*`, which `paper-api` does
-  not expose. The dev bundle is compile-only and the jar is Mojang-mapped, so no reobfuscation step is needed.
-- **Two time sources for clients.** 1.21.2+ clients send a tick-end packet and get exact ticks; older clients behind
-  ViaVersion get ticks inferred from packet bursts, which is less precise.
+- `core/` - all decision logic in plain Java, no Bukkit/Paper/Netty imports, so it can be tested on any JVM
+- `plugin/` - the Paper plugin: listeners (`MovementChecks`, `CombatChecks`, `WebChecks`), `PacketGuard`,
+  world collision queries, commands. It converts real packets into the `TickPacket` model and applies what core decides.
+- `.github/workflows/` - CI (tests + jar artifact) and a release build on `v*` tags
 
 ## Limitations
 
-- **Experimental and educational.** It has not been tested against a wide range of real cheat clients, and it has no
-  published detection-rate or false-positive numbers. Do not rely on it to protect a real server on its own.
-- **Tied to Paper 1.21.11 internals.** Packet class names and the pipeline layout change between versions; a new
-  Minecraft release will usually need code changes.
-- **Heuristics have blind spots.** Hit buffers, tolerances and exemptions can be abused by a careful cheater, and
-  unusual legitimate setups (modded clients, exotic effects, laggy connections) can still trigger false positives.
-- **Click timing is coarse.** Swing events are observed on the main thread, so the click-rhythm rule only sees
-  tick-quantized timing; that is why it is disabled by default.
-- **Glue code is untested.** The Netty handler, Bukkit listeners and the world queries are only verified by compilation,
-  not by automated tests or a live-server run of this refactored version; the unit tests cover the extracted logic.
-- **No persistence or reporting.** Violation levels live in memory and are lost on restart.
+- Not tested against many real cheat clients, and I have no detection-rate or false-positive numbers.
+- Tied to Paper 1.21.11 internals, a new Minecraft version will most likely need code changes.
+- Buffers, tolerances and exemptions reduce false positives but a careful cheater can abuse them. Laggy players or
+  unusual setups can still get false flags.
+- Swing events are seen on the main thread, so click timing is tick-quantized. That's why the rhythm rule is off by default.
+- The Netty/Bukkit glue is only checked by compiling it, there are no tests for it.
+- VLs live in memory and are lost on restart.
 
-## What I'd improve next
+## TODO
 
-- Replay recorded packet traces from a real client in tests, including edge cases (lag spikes, ViaVersion, pose changes).
-- Per-check false-positive tracking, so thresholds can be tuned from data instead of by hand.
-- Move the remaining Bukkit-side heuristics (wall-hit visibility, collision exemptions) behind small interfaces and test them with fakes.
-- Persist violation history and expose it in a log or a small web view.
-- Support more than one Paper version with a thin packet-adapter layer.
+- replay recorded packet traces from a real client in tests (lag spikes, ViaVersion)
+- tune thresholds from data instead of by hand
+- support more than one Paper version
 
 ## License
 
-[MIT](LICENSE) - Copyright (c) 2026 Jakub Pawlikowski
+MIT
