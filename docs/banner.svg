@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="360" viewBox="0 0 1200 360" role="img" aria-label="MiniAC: client packets are buffered until the end of the client tick, judged as a whole, and impossible sequences are dropped before the server executes them">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#4FD8EB"/>
+    </marker>
+    <marker id="arrowOrange" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#E9A23B"/>
+    </marker>
+  </defs>
+  <rect width="1200" height="360" fill="#0B1220"/>
+  <rect x="0" y="0" width="1200" height="6" fill="#4FD8EB"/>
+
+  <text x="60" y="78" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="48" font-weight="700" fill="#FFFFFF">MiniAC</text>
+  <text x="60" y="114" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="22" fill="#4FD8EB">Experimental server-side anti-cheat for Paper 1.21</text>
+  <text x="60" y="142" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="16" fill="#9FB0C8">Built to learn movement and combat validation. Packets are judged per client tick; impossible ones never reach the server.</text>
+
+  <!-- pipeline -->
+  <g font-family="Consolas, Menlo, monospace" font-size="15" text-anchor="middle">
+    <rect x="60" y="190" width="200" height="110" rx="10" fill="#111C2E" stroke="#4FD8EB" stroke-width="1.5"/>
+    <text x="160" y="222" fill="#FFFFFF" font-size="17" font-weight="700">Client</text>
+    <text x="160" y="248" fill="#9FB0C8">move, slot, attack,</text>
+    <text x="160" y="268" fill="#9FB0C8">place, click, swing</text>
+
+    <rect x="330" y="190" width="240" height="110" rx="10" fill="#111C2E" stroke="#4FD8EB" stroke-width="1.5"/>
+    <text x="450" y="222" fill="#FFFFFF" font-size="17" font-weight="700">PacketGuard</text>
+    <text x="450" y="248" fill="#9FB0C8">Netty handler: hold risky</text>
+    <text x="450" y="268" fill="#9FB0C8">packets until tick end</text>
+
+    <rect x="640" y="190" width="240" height="110" rx="10" fill="#111C2E" stroke="#E9A23B" stroke-width="1.5"/>
+    <text x="760" y="222" fill="#FFFFFF" font-size="17" font-weight="700">Sequence rules</text>
+    <text x="760" y="248" fill="#9FB0C8">pure Java, unit-tested:</text>
+    <text x="760" y="268" fill="#9FB0C8">drop[] + violations</text>
+
+    <rect x="950" y="190" width="190" height="50" rx="10" fill="#111C2E" stroke="#4FD8EB" stroke-width="1.5"/>
+    <text x="1045" y="221" fill="#FFFFFF">Server executes</text>
+    <rect x="950" y="250" width="190" height="50" rx="10" fill="#111C2E" stroke="#E9A23B" stroke-width="1.5"/>
+    <text x="1045" y="281" fill="#E9A23B">Dropped + alert + VL</text>
+  </g>
+
+  <line x1="262" y1="245" x2="326" y2="245" stroke="#4FD8EB" stroke-width="2" marker-end="url(#arrow)"/>
+  <line x1="572" y1="245" x2="636" y2="245" stroke="#4FD8EB" stroke-width="2" marker-end="url(#arrow)"/>
+  <line x1="882" y1="235" x2="946" y2="215" stroke="#4FD8EB" stroke-width="2" marker-end="url(#arrow)"/>
+  <line x1="882" y1="255" x2="946" y2="275" stroke="#E9A23B" stroke-width="2" marker-end="url(#arrowOrange)"/>
+</svg>
