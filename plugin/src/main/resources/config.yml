@@ -1,0 +1,90 @@
+# MiniAC - experimental anti-cheat built to learn movement & combat validation.
+#
+# kick-vl: violation level at which the player is kicked; 0 = never kick for this check.
+# MiniAC never bans anyone - the worst it does is kick.
+
+# Send alerts to staff (miniac.alerts) by default after they join
+alerts-on-join: true
+# Teleport the player back to the last legitimate position after a movement flag
+setback: true
+# Cancel hits that failed reach / hitbox / killaura checks
+cancel-hits: true
+# Every this many seconds the violation level of every check drops by 1
+vl-decay-seconds: 10
+# Kick when a check reaches its kick-vl
+kick-enabled: true
+kick-message: "&cMiniAC: unfair modification detected (%check%)"
+
+checks:
+  fly:
+    enabled: true
+    kick-vl: 25
+  hover:
+    enabled: true
+    # ticks in mid-air without any vertical movement
+    ticks: 30
+    kick-vl: 15
+  speed:
+    enabled: true
+    # blocks per second (sprint-jumping is ~7.1)
+    max-bps: 7.8
+    kick-vl: 20
+  groundspoof:
+    enabled: true
+    kick-vl: 20
+  reach:
+    enabled: true
+    # slack over the player's interaction range (3.0 blocks by default) to absorb lag
+    tolerance: 0.35
+    kick-vl: 15
+  hitbox:
+    enabled: true
+    # how much the target's hitbox is enlarged (lag)
+    expand: 0.4
+    # consecutive "missed" hits before flagging
+    buffer: 3
+    kick-vl: 15
+  autoclicker:
+    enabled: true
+    max-cps: 18
+    # Experimental: flag a suspiciously even click rhythm (standard deviation of the
+    # intervals in milliseconds over one second). 0 = off. Timing comes from the main
+    # thread, so it is quantized to server ticks - keep this off unless you tune it.
+    min-interval-stddev-ms: 0
+    consistency-min-clicks: 10
+    kick-vl: 10
+
+  # ---- packet-sequence checks (see PacketGuard) ----
+  # killaura: attack through a wall, several targets in one tick, attack without a swing,
+  # attack with a raised shield / in the tick it was lowered, silent weapon switch
+  killaura:
+    enabled: true
+    kick-vl: 15
+  # shieldbreaker: swapping to an axe only for the length of one hit
+  shieldbreaker:
+    enabled: true
+    kick-vl: 10
+  # autototem: totem moved to the offhand while walking / fighting or with several instant clicks
+  autototem:
+    enabled: true
+    kick-vl: 10
+  # scaffold: blocks placed outside the crosshair, several blocks in one tick, silent switch to blocks
+  scaffold:
+    enabled: true
+    kick-vl: 15
+  # autotrap: same as scaffold, but blocks are placed around another player
+  autotrap:
+    enabled: true
+    kick-vl: 10
+  # inventorymove: walking, attacking or clicking with an inventory open
+  inventorymove:
+    enabled: true
+    kick-vl: 15
+  # antiweb: moving too fast / flying inside a cobweb, walking on a cobweb, timer
+  antiweb:
+    enabled: true
+    kick-vl: 20
+  # silentswitch: a slot change that cannot be attributed to a specific module
+  silentswitch:
+    enabled: true
+    kick-vl: 15

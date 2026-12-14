@@ -1,0 +1,20 @@
+name: MiniAC
+version: '${version}'
+main: io.github.jpalgo.miniac.MiniAC
+api-version: '1.21'
+author: JPalgo
+description: Experimental, educational anti-cheat for Paper 1.21 - movement and combat validation
+softdepend: [ViaVersion, ViaBackwards]
+commands:
+  mac:
+    description: MiniAC commands
+    usage: /mac <alerts|vl|reset|toggle|reload>
+    permission: miniac.admin
+permissions:
+  miniac.admin:
+    default: op
+  miniac.alerts:
+    default: op
+  miniac.bypass:
+    description: Players with this permission are not checked
+    default: false
