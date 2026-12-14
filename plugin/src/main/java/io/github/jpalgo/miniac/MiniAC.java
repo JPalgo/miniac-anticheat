@@ -13,10 +13,10 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
 import net.minecraft.network.protocol.game.ClientboundBlockChangedAckPacket;
 import net.minecraft.server.level.ServerPlayer;
 import org.bukkit.Bukkit;
-import org.bukkit.ChatColor;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.World;
@@ -40,6 +40,7 @@ import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.potion.PotionEffectType;
+import org.bukkit.scheduler.BukkitTask;
 import org.bukkit.util.BoundingBox;
 
 /**
@@ -61,6 +62,7 @@ public class MiniAC extends JavaPlugin implements Listener {
     /** Enabled checks - also read from the network thread. */
     private volatile Set<String> activeChecks = Set.of();
     private WebChecks webChecks;
+    private BukkitTask decayTask;
 
     @Override
     public void onEnable() {
@@ -90,9 +92,11 @@ public class MiniAC extends JavaPlugin implements Listener {
         guards.clear();
     }
 
+    /** (Re)starts the VL decay timer with the period from the config; called on enable and on /mac reload. */
     private void startDecay() {
+        if (decayTask != null) decayTask.cancel();
         long period = Math.max(1, getConfig().getInt("vl-decay-seconds", 10)) * 20L;
-        Bukkit.getScheduler().runTaskTimer(this, () -> {
+        decayTask = Bukkit.getScheduler().runTaskTimer(this, () -> {
             for (PlayerData d : data.values()) d.vl.decay();
         }, period, period);
     }
@@ -142,9 +146,8 @@ public class MiniAC extends JavaPlugin implements Listener {
         int kickVl = getConfig().getInt("checks." + check + ".kick-vl", 0);
         if (getConfig().getBoolean("kick-enabled", true) && ViolationLevels.reachesThreshold(vl, kickVl)) {
             d.vl.clear();
-            String reason = ChatColor.translateAlternateColorCodes('&',
-                    getConfig().getString("kick-message", "&cMiniAC").replace("%check%", check));
-            p.kickPlayer(reason);
+            p.kick(LegacyComponentSerializer.legacyAmpersand()
+                    .deserialize(getConfig().getString("kick-message", "&cMiniAC").replace("%check%", check)));
             Bukkit.broadcast(PREFIX + "§c" + p.getName() + " §7was kicked for §c" + check, "miniac.alerts");
         }
     }
@@ -392,6 +395,7 @@ public class MiniAC extends JavaPlugin implements Listener {
             case "reload" -> {
                 reloadConfig();
                 refreshActive();
+                startDecay(); // pick up a changed vl-decay-seconds
                 return msg(sender, "Config reloaded.");
             }
             default -> {
